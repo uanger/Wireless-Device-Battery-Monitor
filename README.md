@@ -25,6 +25,11 @@ in <b>under 1 MB of RAM</b> and under half a second of CPU time a minute.
 
 <p align="center"><b>Questions, ideas or help: join the <a href="https://discord.gg/aVp2E7a9tb">BatteryHub Discord</a>.</b></p>
 
+> [!NOTE]
+> **本仓库是个人定制构建，不是官方版本**：在 v2.3.1 基础上为三台国产外设增加了**只读**电量读取，并已在本机真机验证（黑爵 AJ159 NL P 星闪鼠标、05AC:024F 2.4G 键盘已显示电量；前行者 A5 Ultra 尚未成功）。
+> 改动清单、协议依据、验证证据、安装与回退方式见 **[CUSTOM-DEVICES.md](CUSTOM-DEVICES.md)**。
+> *Unofficial custom build of v2.3.1: adds read-only battery support for three Chinese tri-mode receivers. See [CUSTOM-DEVICES.md](CUSTOM-DEVICES.md) for the patch list, protocol sources, real-device results and how to revert.*
+
 > [!CAUTION]
 > ## BatteryHub is FREE. Never pay for it.
 > **BatteryHub is free and will always stay free. Nobody should ever pay for it.**
