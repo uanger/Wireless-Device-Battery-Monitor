@@ -610,6 +610,7 @@ pub fn poll_hardware(ids: &[(u16, u16)]) -> Vec<DeviceStatus> {
     drivers::finalmouse::poll(&mut ctx);
     drivers::maono::poll(&mut ctx);
     drivers::pressplay::poll(&mut ctx);
+    drivers::ajazz_nearlink::poll(&mut ctx);
     drivers::jbl_hidv1::poll(&mut ctx);
     drivers::vgn_hub::poll(&mut ctx);
     drivers::blackshark_v2hs::poll(&mut ctx);
@@ -853,6 +854,7 @@ fn poll_with(colls: Vec<HidColl>) -> Vec<DeviceStatus> {
     drivers::finalmouse::poll(&mut ctx);
     drivers::maono::poll(&mut ctx);
     drivers::pressplay::poll(&mut ctx);
+    drivers::ajazz_nearlink::poll(&mut ctx);
     drivers::jbl_hidv1::poll(&mut ctx);
     drivers::vgn_hub::poll(&mut ctx);
     drivers::blackshark_v2hs::poll(&mut ctx);

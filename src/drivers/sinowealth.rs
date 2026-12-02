@@ -21,7 +21,11 @@ use crate::hid::{self, HidColl, HidDev};
 use crate::util::{hex4, sleep_ms};
 
 const VID: u16 = 0x258A;
-const PID: u16 = 0x002F;
+/// Receivers that answer the same read: the stock 002F one (Redragon M602-KS,
+/// M690 Pro) and 0138, the "Wireless Mouse" receiver of the EWEADN A5 Ultra.
+/// Only the exact FF00:0001 8-byte feature collection is matched, so another
+/// 258A device is never asked these commands.
+const PIDS: [u16; 2] = [0x002F, 0x0138];
 const REPORT: u8 = 0x05;
 pub const CMD_LINK: u8 = 0x80;
 pub const CMD_BATTERY: u8 = 0x90;
@@ -66,17 +70,23 @@ pub fn name(product: &str) -> String {
 }
 
 pub fn poll(ctx: &mut PollContext) {
-    if ctx.is_claimed(VID, PID) {
+    for pid in PIDS {
+        poll_pid(ctx, pid);
+    }
+}
+
+fn poll_pid(ctx: &mut PollContext, pid: u16) {
+    if ctx.is_claimed(VID, pid) {
         return;
     }
-    let colls = ctx.find(VID, PID, |c| c.iface == 1 && c.page() == 0xFF00 && c.usage() == 0x0001 && c.feat_len() == 8 && c.in_len() == 0 && c.out_len() == 0);
+    let colls = ctx.find(VID, pid, |c| c.iface == 1 && c.page() == 0xFF00 && c.usage() == 0x0001 && c.feat_len() == 8 && c.in_len() == 0 && c.out_len() == 0);
     let Some((c, found)) = colls.iter().find_map(|c| read(c).map(|f| (c, f))) else { return };
     let base = DeviceStatus {
-        key: format!("sinowealth:{}", hex4(PID)),
+        key: format!("sinowealth:{}", hex4(pid)),
         name: name(&hid::product_string(c)),
         kind: DeviceKind::Mouse,
         via: "2.4 GHz receiver".into(),
-        hw: Some((VID, PID)),
+        hw: Some((VID, pid)),
         grace_sec: 1800,
         ..Default::default()
     };
@@ -84,7 +94,7 @@ pub fn poll(ctx: &mut PollContext) {
         Some(level) => DeviceStatus { percent: level as i32, ..base },
         None => DeviceStatus { connected: false, ..base },
     };
-    ctx.add(s, VID, PID);
+    ctx.add(s, VID, pid);
 }
 
 #[cfg(test)]

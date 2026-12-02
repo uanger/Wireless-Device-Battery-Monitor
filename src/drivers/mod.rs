@@ -6,6 +6,7 @@ pub mod alienware;
 pub mod ajazz_aj200p;
 pub mod ajazz_aj139;
 pub mod ajazz_aj179;
+pub mod ajazz_nearlink;
 pub mod akko;
 pub mod areson;
 pub mod armorx;

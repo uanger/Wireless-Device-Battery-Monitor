@@ -38,12 +38,17 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINF
 /// in HaloBattery (#378 there) and FerrisPulse; not tried on hardware here.
 /// 258A:01BB is a MCHOSE G98 Pro received on a SinoWealth-based dongle: it answers the same
 /// getBattery frame on ff02:0002 (verified on hardware here: 83 %, flags 0x00, checksum ok).
-const RECEIVERS: [(u16, u16); 5] = [
+/// 05AC:024F is a common keyboard receiver id. Some of them expose the BY
+/// battery channel on FF02:0002 (20/20) instead of SONiX's FF60 one; ask those
+/// with the same read-only getBattery frame. A receiver that never answers is
+/// backed off by the state machine below, so no unsupported keyboard is spammed.
+const RECEIVERS: [(u16, u16); 6] = [
     (0x3554, 0xFA09),
     (0x3554, 0xFB40),
     (0x41E4, 0x2001),
     (0x41E4, 0x2004),
     (0x258A, 0x01BB),
+    (0x05AC, 0x024F),
 ];
 const REPORT: u8 = 0x13;
 const CMD_IDENTITY: u8 = 0x05;
@@ -216,6 +221,9 @@ fn receiver_model(c: &HidColl, d: &HidDev, product: &str) -> Option<[u8; 6]> {
 }
 
 fn name(product: &str, id: (u16, u16), model: Option<[u8; 6]>) -> String {
+    if id == (0x05AC, 0x024F) {
+        return "2.4G wireless keyboard".into();
+    }
     if id == (0x258A, 0x01BB) {
         return "MCHOSE G98 Pro".into();
     }
