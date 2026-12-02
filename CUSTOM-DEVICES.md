@@ -23,7 +23,7 @@ BatteryHub 不"猜"电量：它要么按「接收器 VID:PID + 已验证的私�
 |---|---|---|---|---|---|
 | 黑爵 AJAZZ AJ159 NL P（NearLink / 星闪三模鼠标） | `7768:6425` | 新增 `src/drivers/ajazz_nearlink.rs`，并在 `src/drivers/mod.rs`、`src/device.rs` 的轮询链注册 | 在 `FFB2:0001`（64/64）集合上先发**只读** class-0x05 查询 `06 05 01 00 00 00`，电量在应答 byte 13；若不应答则改为**只读监听**下一个自发状态帧 `06 FA ... 03 <pct>`（鼠标醒着时约每 30 s 一帧），等待上限 35 s | 开源逆向项目 [alfaisaldev/AJ159-NL-P-web-based-driver-micetil](https://github.com/alfaisaldev/AJ159-NL-P-web-based-driver-micetil)（AGPL-3.0，针对本型号真机验证）；本机 `--report` 中 `FFB2:0001 64/64` 集合形状完全吻合 | ✅ **已显示**：`AJAZZ AJ159 NLP`，类别 Mouse，首次读数 **70%** |
 | 2.4G 无线键盘（迈丛 K99 所用 `05AC:024F` 公模接收器） | `05AC:024F` | `src/drivers/aula.rs` 的 `RECEIVERS` 表增加 `(0x05AC, 0x024F)` 并为其命名 | 复用 aula「BY」**只读**查询 `13 4A ...`（校验和帧），命中 `FF02:0002`（20/20）集合 | 上游 README 的 *Unsupported devices* 把该 ID 归为「没有 SONiX `FF60` 电池通道的键盘」；本机确实没有 `FF60`，但有 BY 形状的 `FF02:0002`，故改走 BY 通道 | ✅ **已显示**：`2.4G wireless keyboard`，类别 Keyboard，首次读数 **57%** |
-| 前行者 EWEADN A5 Ultra（三模鼠标） | `258A:0138` | 新建 `src/drivers/eweadn_a5.rs`；`sinowealth.rs` 的 PID 表退回只含 `0x002F` | **只读监听** `FF02:0002`（8 字节 input）集合，解析事件帧 `09 0A 05 <pct>`，等待窗口 40 s | 本机抓帧（见下节）+ 同品牌 X23 Pro 被动推送协议的帧结构（[17iii/eweadn-battery-tray](https://github.com/17iii/eweadn-battery-tray)，MIT） | ⚠️ **已实现，待真机确认**：帧只在设备事件时出现，需动一下鼠标 / 插拔充电线触发；数值需与厂商驱动核对 |
+| 前行者 EWEADN A5 Ultra（三模鼠标） | `258A:0138`（2.4G 接收器；**有线时另枚举为 `258A:0136`**） | 新建 `src/drivers/eweadn_a5.rs`；`sinowealth.rs` 的 PID 表退回只含 `0x002F` | **后台常驻只读监听** `FF02:0002`（8 字节 input）集合，解析事件帧 `09 0A 05 <pct>` 并缓存；`poll` 只读缓存、立即返回、不阻塞 | 本机抓帧（见下节）+ 同品牌 X23 Pro 被动推送协议的帧结构（[17iii/eweadn-battery-tray](https://github.com/17iii/eweadn-battery-tray)，MIT） | ⚠️ **已实现，待真机确认**：必须切到 2.4G 无线模式（有线时固件不上报电量）；数值需与厂商驱动核对 |
 
 **前两台的验证证据**（不是只看图标）：安装后程序首次运行即写入
 `%LOCALAPPDATA%\BatteryHub\Taskbar\History.bin`（`BHH2` 格式）和注册表
@@ -37,8 +37,31 @@ BatteryHub 不"猜"电量：它要么按「接收器 VID:PID + 已验证的私�
 
 ## A5 Ultra 抓帧记录
 
+### 必须切回 2.4G：有线与无线是两个不同的 USB 设备
+
+本机实测同时枚举出两个前行者设备：
+
+- `USB\VID_258A&PID_0138` — 产品字符串 `Wireless Mouse`，这是 **2.4G 接收器**；
+- `USB\VID_258A&PID_0136` — 产品字符串 `EWEADN A5Ultra`，这是 **USB 线直连时的鼠标本体**。
+
+鼠标拨到有线 / 插着 USB 线使用时，鼠标由总线供电，固件不会上报电池状态；
+`0138` 接收器仍在系统里但处于空闲，不推送任何状态帧。这解释了之前
+60 s / 90 s 无操作抓帧全为 0 帧，也说明**电量读取只在 2.4G（或蓝牙）无线
+模式下有意义**。驱动匹配的是 `0138`，有线模式的 `0136` 不在匹配范围内。
+
+### 一次踩坑：同步等待把托盘卡住
+
+第一版 A5 驱动在 `poll` 里同步等 40 s 收帧。由于 A5 的帧是事件触发、有线模式下
+永远等不到，这 40 s 会一直占着后台轮询线程，程序把 `polling` 标志置住不放：
+右键「刷新设备」、点图标、菜单全被忽略，表现就是「程序打不开」，而且已验证的
+另外两台也退回 `-1`（未知）。**修复**：改成进程内唯一的后台只读监听线程 +
+`AtomicI32` 缓存（5 分钟过期），`poll` 立即返回；等不到帧时只是 A5 不显示，
+绝不影响其他设备或界面响应。
+
+### 逐条排除过程
+
 第一版把 `258A:0138` 当成同族 SinoWealth 接收器（`258A:002F` 的 `05 80` / `05 90` 查询），
-结果设备不登记。于是做了完整抓帧，逐条排除：
+结果设备不登记。于是做了完整抓帧：
 
 ```
 BatteryHub v2.3.1 listen 258A:0138
@@ -63,14 +86,15 @@ Input reports pushed in 15 s:
   但补试 `HidD_GetInputReport` id 0–16、多种报告长度，同样读不到非零数据。
 - **不是周期心跳**：新增无弹窗 `--probe` 连续监听 60 s 与 90 s（期间无操作），
   推送帧均为 **0 条** → 它只在设备事件（唤醒 / 插拔充电线）时上报一次。
+  事后确认，这几次抓帧时鼠标正处在**有线模式**，接收器空闲是 0 帧的另一个原因。
 - **帧结构判断**：同品牌 X23 Pro 的公开协议是「固定 3 字节头 + 电量字节」的被动推送
   （`04 01 02 02 LL`，32 字节），本机的 `09 0A 05 2E 00 00 00 00`（8 字节）结构相同、
   只是 report id 和长度不同；`0A 05` 为固定头，`2E` = 46 推测为百分比。
 - **驱动实现**：只匹配 `FF02:0002` 且 `in_len == 8` 的集合，帧必须满足
-  `r[0]==09 && r[1]==0A && r[2]==05 && r[3]<=100`，解析 `r[3]` 为电量；
-  40 s 内等不到就跳过。固定头可过滤掉鼠标位移数据（位移帧的这几个字节不会恒定）。
+  `r[0]==09 && r[1]==0A && r[2]==05 && r[3]<=100`，解析 `r[3]` 为电量。
+  固定头可过滤掉鼠标位移数据（位移帧的这几个字节不会恒定）。
 
-**待确认项**：装完新版后动一下鼠标或插拔充电线触发事件帧，
+**待确认项**：切到 2.4G 后动一下鼠标或插拔充电线触发事件帧，
 看 `HKCU\Software\BatteryHub\Taskbar\Known` 是否出现 `eweadn:a5-ultra`、
 `History.bin` 是否写入读数，并与厂商驱动显示的百分比核对。若数值不符或乱跳，
 需要再抓多帧确定偏移。
@@ -82,7 +106,8 @@ Input reports pushed in 15 s:
   不会向无关设备发帧；已由其他驱动认领的设备也会被 `is_claimed` 跳过。
 - 查询无应答时沿用框架自带的退避与 30 分钟 grace（`grace_sec: 1800`），不会反复骚扰设备。
 - 星闪接收器恒定回传充电状态 1，因此该驱动刻意忽略 charging 标志，只显示百分比。
-- A5 Ultra 驱动在 40 s 窗口内无帧时直接跳过；它读取的是本来就自发上报的 input report。
+- A5 Ultra 驱动只在**独立的后台线程**里读取本来就自发上报的 input report，不占用轮询线程；
+  5 分钟无新帧就丢弃缓存，避免拔掉接收器后残留旧电量。
 
 ## 安装与回退
 
@@ -90,7 +115,10 @@ Input reports pushed in 15 s:
    设置与历史记录保留。
 2. 装完程序自行重启，右键灰色电池图标 → **刷新设备**。
 3. 星闪那台若走推送路径，要等下一个约 30 s 的状态包才出数，头半分钟别急。
-4. **A5 Ultra**：动一下鼠标或插拔一下充电线触发事件帧；它不主动周期上报。
+4. **A5 Ultra 必须切到 2.4G 无线模式**（拨动鼠标底部开关 / 拔掉 USB 线只用接收器）。
+   有线模式（`258A:0136`）下固件不上报电量，接收器空闲，这台永远不会显示；
+   切到 2.4G 后动一下鼠标或插拔充电线触发事件帧，最多等一个刷新周期出数。
+   它不主动周期上报。
 
 **回退**：直接运行[官方 v2.3.1 安装包](https://github.com/ferloom/Wireless-Device-Battery-Monitor/releases/latest)
 覆盖即可；本 fork 不提供自动更新，也不会干扰官方版本。删除本 fork 仓库不影响本机已装程序。
@@ -103,11 +131,18 @@ Input reports pushed in 15 s:
   手动触发入口，并额外上传裸 `batteryhub-taskbar.exe` 产物，便于跑诊断而不必安装。
 - 第一版 CI run `46849984422`：616 个单元测试通过，产物 4,680,704 字节，
   SHA256 `541FBB52827347CB6E2B44D85ACAA1C3BAE4087411FEED9949BB7C1548B9DE22`。
-- **当前版** CI run `46855108586`：单元测试全过，产物 4,682,752 字节，
+  这一版只含前两台的驱动，A5 Ultra 尚未加入。
+- 第二版 CI run `46855108586`：单元测试全过，产物 4,682,752 字节，
   SHA256 `D1D564CE767EC47A96DA1E5CCFB809CF7BA5933643C301716526ACA5FC7FB378`。
-  新增 `src/drivers/eweadn_a5.rs`、`--probe` 无弹窗抓帧入口。
+  新增 `src/drivers/eweadn_a5.rs`、`--probe` 无弹窗抓帧入口。**该版已知缺陷**：
+  A5 驱动在轮询里同步等 40 s，有线模式下会让托盘失去响应，请勿使用。
+- **当前修复版** CI run `46859017575`（commit `a39ed18`，4m54s 全绿）：把 A5 驱动
+  改为后台缓存监听，不再阻塞轮询。产物 4,684,288 字节，校验值见下方「最新交付」。
 - 一个上游坑：项目有 i18n 校验测试，驱动里的 `via` 字符串必须已登记在翻译表中；
   新增驱动因此使用现成的 `"2.4 GHz receiver"`，而不是另写 `"NearLink receiver"`。
+
+**最新交付**：`BatteryHub-Taskbar-Setup.exe`，4,684,288 字节，
+SHA256 `04EB8F4DEEB23AD4E6F004CC3F260C84146B7CF53DA4DC72C6C3FB44E7641288`。
 
 ## 排错与继续推进
 
@@ -152,9 +187,18 @@ Device request / test results (Windows 10 22H2 19045.6466, BatteryHub v2.3.1)
    push of the EWEADN X23 Pro (04 01 02 02 LL). It is NOT a periodic heartbeat:
    60 s and 90 s idle captures produced zero frames, and HidD_GetInputReport
    cannot poll it (report ids 0-16, several lengths, all empty).
-   A new read-only driver listens only to that frame. Awaiting a final
-   hardware cross-check against the vendor app; a longer event capture is
-   available if the offset turns out to be wrong.
+
+   IMPORTANT: when the USB cable is used this mouse enumerates as a DIFFERENT
+   device, 258A:0136 "EWEADN A5Ultra". In wired / bus-powered mode the firmware
+   reports no battery state and the 0138 receiver stays idle, so a battery
+   reading is only meaningful in 2.4G (or Bluetooth) wireless mode.
+
+   The final driver keeps ONE detached read-only listener thread that caches the
+   last frame (5 min expiry); poll() only reads the cache and never blocks. An
+   earlier version waited 40 s inside poll() and made the tray unresponsive in
+   wired mode - do not use that build. Awaiting a final hardware cross-check
+   against the vendor app; a longer event capture is available if the offset
+   turns out to be wrong.
 
 All shipped drivers are strictly read-only. Full --report / --listen / --probe
 captures available on request.
