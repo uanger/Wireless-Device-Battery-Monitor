@@ -73,7 +73,7 @@ pub fn poll(ctx: &mut PollContext) {
         key: "ajazz:aj159-nlp".into(),
         name: "AJAZZ AJ159 NLP".into(),
         kind: DeviceKind::Mouse,
-        via: "NearLink receiver".into(),
+        via: "2.4 GHz receiver".into(),
         hw: Some((VID, PID)),
         grace_sec: 1800,
         percent,
