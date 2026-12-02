@@ -23,7 +23,7 @@ BatteryHub 不"猜"电量：它要么按「接收器 VID:PID + 已验证的私�
 |---|---|---|---|---|---|
 | 黑爵 AJAZZ AJ159 NL P（NearLink / 星闪三模鼠标） | `7768:6425` | 新增 `src/drivers/ajazz_nearlink.rs`，并在 `src/drivers/mod.rs`、`src/device.rs` 的轮询链注册 | 在 `FFB2:0001`（64/64）集合上先发**只读** class-0x05 查询 `06 05 01 00 00 00`，电量在应答 byte 13；若不应答则改为**只读监听**下一个自发状态帧 `06 FA ... 03 <pct>`（鼠标醒着时约每 30 s 一帧），等待上限 35 s | 开源逆向项目 [alfaisaldev/AJ159-NL-P-web-based-driver-micetil](https://github.com/alfaisaldev/AJ159-NL-P-web-based-driver-micetil)（AGPL-3.0，针对本型号真机验证）；本机 `--report` 中 `FFB2:0001 64/64` 集合形状完全吻合 | ✅ **已显示**：`AJAZZ AJ159 NLP`，类别 Mouse，首次读数 **70%** |
 | 2.4G 无线键盘（迈丛 K99 所用 `05AC:024F` 公模接收器） | `05AC:024F` | `src/drivers/aula.rs` 的 `RECEIVERS` 表增加 `(0x05AC, 0x024F)` 并为其命名 | 复用 aula「BY」**只读**查询 `13 4A ...`（校验和帧），命中 `FF02:0002`（20/20）集合 | 上游 README 的 *Unsupported devices* 把该 ID 归为「没有 SONiX `FF60` 电池通道的键盘」；本机确实没有 `FF60`，但有 BY 形状的 `FF02:0002`，故改走 BY 通道 | ✅ **已显示**：`2.4G wireless keyboard`，类别 Keyboard，首次读数 **57%** |
-| 前行者 EWEADN A5 Ultra（三模鼠标） | `258A:0138`（2.4G 接收器；**有线时另枚举为 `258A:0136`**） | 新建 `src/drivers/eweadn_a5.rs`；`sinowealth.rs` 的 PID 表退回只含 `0x002F` | **后台常驻只读监听** `FF02:0002`（8 字节 input）集合，解析事件帧 `09 0A 05 <pct>` 并缓存；`poll` 只读缓存、立即返回、不阻塞 | 本机抓帧（见下节）+ 同品牌 X23 Pro 被动推送协议的帧结构（[17iii/eweadn-battery-tray](https://github.com/17iii/eweadn-battery-tray)，MIT） | ⚠️ **已实现，待真机确认**：必须切到 2.4G 无线模式（有线时固件不上报电量）；数值需与厂商驱动核对 |
+| 前行者 EWEADN A5 Ultra（三模鼠标） | `258A:0138`（2.4G 接收器；**有线时另枚举为 `258A:0136`**） | 新建 `src/drivers/eweadn_a5.rs`；`sinowealth.rs` 的 PID 表退回只含 `0x002F` | **后台常驻只读监听** `FF02:0002`（8 字节 input）集合，解析事件帧 `09 0A 05 <pct>` 并缓存；`poll` 只读缓存、立即返回、不阻塞 | 本机抓帧（见下节）+ 同品牌 X23 Pro 被动推送协议的帧结构（[17iii/eweadn-battery-tray](https://github.com/17iii/eweadn-battery-tray)，MIT） | ✅ **已显示**（切到 2.4G 后）：`EWEADN A5 Ultra`，类别 Mouse，首次读数 **74%**，随后稳定 **73%**；有线模式下不显示，属预期行为。数值仍建议与厂商驱动最后核对一次 |
 
 **前两台的验证证据**（不是只看图标）：安装后程序首次运行即写入
 `%LOCALAPPDATA%\BatteryHub\Taskbar\History.bin`（`BHH2` 格式）和注册表
@@ -94,10 +94,23 @@ Input reports pushed in 15 s:
   `r[0]==09 && r[1]==0A && r[2]==05 && r[3]<=100`，解析 `r[3]` 为电量。
   固定头可过滤掉鼠标位移数据（位移帧的这几个字节不会恒定）。
 
-**待确认项**：切到 2.4G 后动一下鼠标或插拔充电线触发事件帧，
-看 `HKCU\Software\BatteryHub\Taskbar\Known` 是否出现 `eweadn:a5-ultra`、
-`History.bin` 是否写入读数，并与厂商驱动显示的百分比核对。若数值不符或乱跳，
-需要再抓多帧确定偏移。
+### 切到 2.4G 后的验证结果（修复版）
+
+把鼠标拨到 2.4G、拔掉 USB 线后，`258A:0136` 从系统中消失，只剩 `258A:0138`
+接收器在线。安装修复版（commit `a39ed18`）后实测：
+
+- `HKCU\Software\BatteryHub\Taskbar\Known` 出现第三条 `eweadn:a5-ultra`
+  （"EWEADN A5 Ultra"，Mouse，2.4 GHz receiver），`Order` 把它排在首位；
+- `History.bin` 新增 `eweadn:a5-ultra` 序列，5 个采样点电量字节依次
+  `4A`(74)、`49`(73)、`49`、`49`、`49` —— 数值稳定、没有乱跳，
+  符合固定头 `0A 05` 过滤掉位移数据的预期；
+- 同时 `aula:05AC:024F` 与 `ajazz:aj159-nlp` 的历史仍在写入（57 / 70），
+  界面不再卡死，右键菜单与刷新可用 → 同步阻塞的修复生效。
+
+**剩余待确认**：`09 0A 05 2E` 里 `2E`=46 与后来的 74/73 差异较大，
+可能是当次抓帧时鼠标正在充电（46% → 74%），也可能那一帧并非电量帧。
+请与厂商驱动当前显示的百分比核对：若一致即最终实锤；若不符，
+用 `--probe 258A:0138 60000` 在 2.4G 下抓多帧再确定偏移。
 
 ## 安全性
 
@@ -196,9 +209,13 @@ Device request / test results (Windows 10 22H2 19045.6466, BatteryHub v2.3.1)
    The final driver keeps ONE detached read-only listener thread that caches the
    last frame (5 min expiry); poll() only reads the cache and never blocks. An
    earlier version waited 40 s inside poll() and made the tray unresponsive in
-   wired mode - do not use that build. Awaiting a final hardware cross-check
-   against the vendor app; a longer event capture is available if the offset
-   turns out to be wrong.
+   wired mode - do not use that build.
+
+   VERIFIED AFTER SWITCHING TO 2.4G: "eweadn:a5-ultra" now appears in the Known
+   registry key and History.bin holds 5 stable samples, 74% then 73% (bytes 4A,
+   49, 49, 49, 49) - no jitter, as expected from the fixed-head filter. The
+   earlier 2E (46) capture may have been taken while the mouse was charging.
+   A final cross-check against the vendor app's percentage is still pending.
 
 All shipped drivers are strictly read-only. Full --report / --listen / --probe
 captures available on request.
