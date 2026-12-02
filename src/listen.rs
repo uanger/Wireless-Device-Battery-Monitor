@@ -188,6 +188,16 @@ pub fn run(arg: Option<&str>) {
     }
 }
 
+/// `--probe VID:PID [ms]`: the same capture without any dialog or Notepad window.
+/// Writes the report to the desktop so an unattended run can pick it up.
+pub fn run_headless(arg: Option<&str>, ms_arg: Option<&str>) {
+    let Some((vid, pid)) = arg.and_then(parse_vid_pid) else { return };
+    let ms = ms_arg.and_then(|s| s.parse::<u64>().ok()).unwrap_or(60_000).clamp(1_000, 120_000);
+    let report = listen(vid, pid, ms);
+    let path = desktop_dir().join(format!("BatteryHub-probe-{}-{}.txt", hex4(vid), hex4(pid)));
+    let _ = std::fs::write(&path, report.replace('\n', "\r\n"));
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Line, collect};

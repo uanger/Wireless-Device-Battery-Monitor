@@ -21,11 +21,12 @@ use crate::hid::{self, HidColl, HidDev};
 use crate::util::{hex4, sleep_ms};
 
 const VID: u16 = 0x258A;
-/// Receivers that answer the same read: the stock 002F one (Redragon M602-KS,
-/// M690 Pro) and 0138, the "Wireless Mouse" receiver of the EWEADN A5 Ultra.
-/// Only the exact FF00:0001 8-byte feature collection is matched, so another
-/// 258A device is never asked these commands.
-const PIDS: [u16; 2] = [0x002F, 0x0138];
+/// Only the stock 002F receiver (Redragon M602-KS, M690 Pro) answers this read.
+/// 258A:0138 (EWEADN A5 Ultra) has the same collection shape but answers with
+/// UTF-16 text instead of `05 80 01`; it is handled by eweadn_a5.rs, which reads
+/// the receiver's passive status push instead. Keep the exact collection shape so
+/// another 258A device is never asked these commands.
+const PIDS: [u16; 1] = [0x002F];
 const REPORT: u8 = 0x05;
 pub const CMD_LINK: u8 = 0x80;
 pub const CMD_BATTERY: u8 = 0x90;

@@ -10172,6 +10172,11 @@ fn main() {
             batteryhub::listen::run(args.get(i + 1).map(|s| s.as_str()));
             return;
         }
+        // `--probe VID:PID [ms]`: headless capture, no dialogs.
+        if let Some(i) = args.iter().position(|a| a == "--probe") {
+            batteryhub::listen::run_headless(args.get(i + 1).map(|s| s.as_str()), args.get(i + 2).map(|s| s.as_str()));
+            return;
+        }
         // One instance only (diagnostic runs with BH_DEBUG may start a second one for testing).
         // GetLastError must be read right after CreateMutexW: reading an environment variable that
         // is not set overwrites it (ERROR_ENVVAR_NOT_FOUND), which used to let every copy start.
